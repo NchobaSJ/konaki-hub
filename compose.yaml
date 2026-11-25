@@ -1,0 +1,147 @@
+
+name: konaki
+
+services:
+
+  konaki-db:
+    image: postgis/postgis:17-3.5
+    container_name: konaki-db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    networks:
+      - konaki-network
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  konaki-api:
+    container_name: konaki-api
+
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+
+    restart: unless-stopped
+
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
+      ASPNETCORE_URLS: http://+:8080
+      DOTNET_USE_POLLING_FILE_WATCHER: "1"
+      DOTNET_WATCH_SUPPRESS_PROMPT: "1"
+      DataProtection__KeysPath: /root/.aspnet/DataProtection-Keys
+
+      ConnectionStrings__DefaultConnection: >-
+        Host=konaki-db;
+        Port=5432;
+        Database=${POSTGRES_DB};
+        Username=${POSTGRES_USER};
+        Password=${POSTGRES_PASSWORD};
+
+      Email__SmtpHost: ${SMTP_HOST}
+      Email__SmtpPort: ${SMTP_PORT}
+      Email__SmtpUsername: ${SMTP_USERNAME:-}
+      Email__SmtpPassword: ${SMTP_PASSWORD:-}
+      Email__UseTls: ${SMTP_USE_TLS}
+      Email__FromAddress: ${EMAIL_FROM_ADDRESS}
+      Email__FromName: ${EMAIL_FROM_NAME}
+
+      Application__FrontendBaseUrl: ${FRONTEND_BASE_URL}
+
+      Tokens__SigningKey: ${JWT_SIGNING_KEY:-}
+      Tokens__Issuer: ${JWT_ISSUER:-Konaki}
+      Tokens__Audience: ${JWT_AUDIENCE:-Konaki.Api}
+      Tokens__AccessMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-15}
+      Tokens__RefreshDays: ${REFRESH_TOKEN_DAYS:-7}
+      Tokens__RememberDays: ${REMEMBER_ME_REFRESH_TOKEN_DAYS:-30}
+      Identity__PasswordResetMinutes: ${PASSWORD_RESET_MINUTES:-60}
+      Identity__EmailVerificationExpiryHours: ${EMAIL_VERIFICATION_EXPIRY_HOURS:-24}
+
+    ports:
+      - "127.0.0.1:${API_PORT}:8080"
+
+    volumes:
+      - ./backend:/app
+      - nuget_cache:/root/.nuget/packages
+      - dataprotection_keys:/root/.aspnet/DataProtection-Keys
+
+    depends_on:
+      konaki-db:
+        condition: service_healthy
+
+    networks:
+      - konaki-network
+
+  konaki-frontend:
+    container_name: konaki-frontend
+
+    build:
+      context: .
+      dockerfile: infrastructure/docker/frontend.Dockerfile
+
+    restart: unless-stopped
+
+    environment:
+      NODE_ENV: development
+      NEXT_TELEMETRY_DISABLED: "1"
+      API_INTERNAL_URL: http://konaki-api:8080
+      WATCHPACK_POLLING: "true"
+
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+
+    volumes:
+      - ./frontend:/app
+      - frontend_node_modules:/app/node_modules
+      - frontend_next_cache:/app/.next
+
+    depends_on:
+      - konaki-api
+
+    networks:
+      - konaki-network
+
+  konaki-mail:
+    image: axllent/mailpit:latest
+    container_name: konaki-mail
+    restart: unless-stopped
+
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: 500
+
+    ports:
+      - "127.0.0.1:8025:8025"
+
+    volumes:
+      - mailpit_data:/data
+
+    networks:
+      - konaki-network
+
+networks:
+  konaki-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  nuget_cache:
+  dataprotection_keys:
+  frontend_node_modules:
+  frontend_next_cache:
+  mailpit_data:

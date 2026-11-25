@@ -1,0 +1,25 @@
+info:
+  name: User Registration
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: http://localhost:8080/api/auth/register
+  body:
+    type: json
+    data: |-
+      {
+        "firstName": "Seabata",
+        "lastName": "Nkoe",
+        "email": "nkoe@example.com",
+        "password": "Konaki@Test2026"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
