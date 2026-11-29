@@ -46,6 +46,7 @@ export function PublicHome() {
         </figure>
       </div>
     </section>
+    <MarketSection title="Connect with local providers"><div className="flex flex-wrap gap-3"><Link className={marketButton} href="/marketplace/providers">Browse published providers</Link><Link className={marketButton} href="/marketplace/listings">Browse services</Link><Link className={marketButton} href="/marketplace/jobs">Browse jobs</Link></div></MarketSection>
     <MarketSection title="Explore by category"><CategoryGrid /></MarketSection>
     <MarketSection title="Featured services" action={<Link href="/explore" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[#163e35] hover:underline">View all <MarketIcon name="arrow" className="size-4" /></Link>}>
       <p className="mb-4 text-sm text-slate-600">Demonstration listings with fictional providers, ratings and prices.</p>

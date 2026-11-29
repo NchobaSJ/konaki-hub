@@ -1,7 +1,7 @@
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
-  allowedDevOrigins: ['127.0.0.1'],
+  allowedDevOrigins: ['127.0.0.1', ...(process.env.KONAKI_DEV_HOST ? [process.env.KONAKI_DEV_HOST] : [])],
   logging: { incomingRequests: { ignore: [/\/(?:verify-email|reset-password)(?:[?\/]|$)/] } },
   async headers() {
     return ['/verify-email', '/reset-password'].map(source => ({

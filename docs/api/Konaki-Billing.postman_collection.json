@@ -1,0 +1,184 @@
+{
+  "info": {
+    "name": "Konaki Billing (simulated)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{providerToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "providerToken",
+      "value": ""
+    },
+    {
+      "key": "providerId",
+      "value": ""
+    },
+    {
+      "key": "checkoutId",
+      "value": ""
+    },
+    {
+      "key": "category",
+      "value": "technology"
+    }
+  ],
+  "item": [
+    {
+      "name": "List plans",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/marketplace/billing/plans",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "View provider billing",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/marketplace/billing/providers/{{providerId}}"
+      }
+    },
+    {
+      "name": "Start Basic checkout",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/marketplace/billing/providers/{{providerId}}/checkout",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"plan\": \"Basic\",\n  \"method\": \"MPesa\",\n  \"key\": \"{{$guid}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201 || pm.response.code === 200) {",
+              "  pm.collectionVariables.set(\"checkoutId\", pm.response.json().id);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Simulate success",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/marketplace/billing/checkout/{{checkoutId}}/simulate",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"scenario\": \"success\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Set selected categories",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/api/marketplace/billing/providers/{{providerId}}/categories",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"categories\": [\n    \"{{category}}\"\n  ]\n}"
+        }
+      }
+    },
+    {
+      "name": "Cancel subscription",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/marketplace/billing/providers/{{providerId}}/cancel"
+      }
+    },
+    {
+      "name": "Freemium and contact consent",
+      "item": [
+        {
+          "name": "Provider plan and usage",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/marketplace/billing/providers/{{providerId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{providerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Activate Free Forever",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/marketplace/billing/providers/{{providerId}}/free",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{providerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Activate Pro trial",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/marketplace/billing/providers/{{providerId}}/trial",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{providerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

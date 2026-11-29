@@ -1,3 +1,20 @@
+x-konaki-services-environment: &konaki_services_environment
+  ConnectionStrings__DefaultConnection: >-
+    Host=konaki-db;
+    Port=5432;
+    Database=${POSTGRES_DB};
+    Username=${POSTGRES_USER};
+    Password=${POSTGRES_PASSWORD};
+
+  Email__SmtpHost: ${SMTP_HOST}
+  Email__SmtpPort: ${SMTP_PORT}
+  Email__SmtpUsername: ${SMTP_USERNAME:-}
+  Email__SmtpPassword: ${SMTP_PASSWORD:-}
+  Email__UseTls: ${SMTP_USE_TLS}
+  Email__FromAddress: ${EMAIL_FROM_ADDRESS}
+  Email__FromName: ${EMAIL_FROM_NAME}
+
+  Application__FrontendBaseUrl: ${FRONTEND_BASE_URL}
 
 name: konaki
 
@@ -40,28 +57,16 @@ services:
     restart: unless-stopped
 
     environment:
+      <<: *konaki_services_environment
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
       ASPNETCORE_URLS: http://+:8080
       DOTNET_USE_POLLING_FILE_WATCHER: "1"
       DOTNET_WATCH_SUPPRESS_PROMPT: "1"
+      Marketplace__EnableSimulatedPayments: ${MARKETPLACE_SIMULATED_PAYMENTS:-true}
+      Marketplace__Subscriptions__GraceDays: ${MARKETPLACE_SUBSCRIPTION_GRACE_DAYS:-3}
+      Marketplace__Subscriptions__SendReminders: ${MARKETPLACE_SUBSCRIPTION_REMINDERS:-true}
+      Marketplace__MediaPath: /var/lib/konaki/media
       DataProtection__KeysPath: /root/.aspnet/DataProtection-Keys
-
-      ConnectionStrings__DefaultConnection: >-
-        Host=konaki-db;
-        Port=5432;
-        Database=${POSTGRES_DB};
-        Username=${POSTGRES_USER};
-        Password=${POSTGRES_PASSWORD};
-
-      Email__SmtpHost: ${SMTP_HOST}
-      Email__SmtpPort: ${SMTP_PORT}
-      Email__SmtpUsername: ${SMTP_USERNAME:-}
-      Email__SmtpPassword: ${SMTP_PASSWORD:-}
-      Email__UseTls: ${SMTP_USE_TLS}
-      Email__FromAddress: ${EMAIL_FROM_ADDRESS}
-      Email__FromName: ${EMAIL_FROM_NAME}
-
-      Application__FrontendBaseUrl: ${FRONTEND_BASE_URL}
 
       Tokens__SigningKey: ${JWT_SIGNING_KEY:-}
       Tokens__Issuer: ${JWT_ISSUER:-Konaki}
@@ -79,6 +84,33 @@ services:
       - ./backend:/app
       - nuget_cache:/root/.nuget/packages
       - dataprotection_keys:/root/.aspnet/DataProtection-Keys
+      - marketplace_media:/var/lib/konaki/media
+
+    depends_on:
+      konaki-db:
+        condition: service_healthy
+
+    networks:
+      - konaki-network
+
+  konaki-worker:
+    container_name: konaki-worker
+
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+
+    restart: unless-stopped
+
+    command: ["dotnet", "run", "--project", "src/Konaki.Worker/Konaki.Worker.csproj", "--no-launch-profile", "--artifacts-path", "/tmp/konaki-worker-build"]
+
+    environment:
+      <<: *konaki_services_environment
+      DOTNET_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
+
+    volumes:
+      - ./backend:/app
+      - nuget_cache:/root/.nuget/packages
 
     depends_on:
       konaki-db:
@@ -101,9 +133,10 @@ services:
       NEXT_TELEMETRY_DISABLED: "1"
       API_INTERNAL_URL: http://konaki-api:8080
       WATCHPACK_POLLING: "true"
+      KONAKI_DEV_HOST: ${FRONTEND_LAN_HOST:-}
 
     ports:
-      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+      - "${FRONTEND_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"
 
     volumes:
       - ./frontend:/app
@@ -142,6 +175,7 @@ volumes:
   postgres_data:
   nuget_cache:
   dataprotection_keys:
+  marketplace_media:
   frontend_node_modules:
   frontend_next_cache:
   mailpit_data:

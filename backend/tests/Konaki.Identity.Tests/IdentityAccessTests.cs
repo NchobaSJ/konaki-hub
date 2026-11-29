@@ -48,11 +48,11 @@ public sealed class IdentityAccessTests
     }
 
     [Fact]
-    public void WorkspaceDiscoveryRequiresAdministrativeReadAccess()
+    public async Task WorkspaceDiscoveryRequiresAdministrativeReadAccess()
     {
         var contributor = new IdentityWorkspaces();
-        Assert.Equal(["personal"], contributor.Discover(PermissionCatalogue.Personal).Select(item => item.Id));
-        Assert.Equal(["personal"], contributor.Discover(["identity.roles.create"]).Select(item => item.Id));
-        Assert.Equal(["personal", "administration"], contributor.Discover(["identity.audit.read"]).Select(item => item.Id));
+        Assert.Equal(["personal"], (await contributor.DiscoverAsync(Guid.Empty, PermissionCatalogue.Personal)).Select(item => item.Id));
+        Assert.Equal(["personal"], (await contributor.DiscoverAsync(Guid.Empty, ["identity.roles.create"])).Select(item => item.Id));
+        Assert.Equal(["personal", "administration"], (await contributor.DiscoverAsync(Guid.Empty, ["identity.audit.read"])).Select(item => item.Id));
     }
 }

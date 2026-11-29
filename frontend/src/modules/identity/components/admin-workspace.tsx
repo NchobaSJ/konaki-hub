@@ -8,6 +8,9 @@ import type { AdminUser, AuditEvent, Page, Permission, Role } from '../types/acc
 import { action, Feedback, field, panel, quiet, useWorkspaceProfile, WorkspaceTitle } from './workspace-shell'
 
 const pages = [
+  ['/admin/marketplace/verification', 'Provider verification', 'Review private provider evidence.', 'marketplace.verification.review'],
+  ['/admin/marketplace/photos', 'Photo review', 'Review provider images before publication.', 'marketplace.media.review'],
+  ['/admin/marketplace', 'Provider review', 'Review marketplace profiles before publication.', 'marketplace.providers.review'],
   ['/admin/users', 'Users', 'Review accounts and manage authorised access.', 'identity.users.read'],
   ['/admin/roles', 'Roles', 'Create or manage custom roles and their permissions.', 'identity.roles.read'],
   ['/admin/permissions', 'Permissions', 'Read the implemented Identity permission catalogue.', 'identity.permissions.read'],
@@ -55,6 +58,25 @@ export function AdminUsers() {
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<string>()
+  const { user: actor } = useWorkspaceProfile()
+  const canDelete = actor.roles.includes('SuperAdmin') && actor.permissions.includes('identity.users.status.manage')
+  const [marked, setMarked] = useState<AdminUser[]>([])
+  const [reviewing, setReviewing] = useState(false)
+  const mutation = useAdminMutation()
+  const confirmation = `DELETE ${marked.length}`
+
+  async function deleteMarked(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const value = new FormData(event.currentTarget).get('confirmation')
+    if (await mutation.run('/api/admin/users/bulk-delete', 'POST', { ids: marked.map(user => user.id), confirmation: value })) {
+      setMarked([])
+      setReviewing(false)
+      setSelected(undefined)
+      setPage(1)
+      results.reload()
+    }
+  }
+
   const results = useAccountResource<Page<AdminUser>>(`/api/admin/users?page=${page}&${query}`)
   function filter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -73,6 +95,24 @@ export function AdminUsers() {
         <option value="">All accounts</option><option value="true">Verified</option><option value="false">Unverified</option></select></label>
       <button className={action}>Apply filters</button>
     </form>
+    {canDelete && marked.length > 0 && <section className={`mb-4 ${panel}`}>
+      <div className="flex flex-wrap items-center gap-3">
+        <p role="status" className="font-semibold">{marked.length} marked for deletion</p>
+        <button type="button" className={quiet} disabled={mutation.busy} onClick={() => setReviewing(value => !value)}>
+          {reviewing ? 'Close review' : 'Review marked accounts'}
+        </button>
+        <button type="button" className={quiet} disabled={mutation.busy} onClick={() => { setMarked([]); setReviewing(false) }}>Clear marks</button>
+      </div>
+      {reviewing && <form method="post" key={confirmation} onSubmit={deleteMarked} className="mt-4 space-y-3">
+        <p>Deleting these accounts permanently removes their files and related records, including shared quotations and bookings.</p>
+        <ul className="max-h-48 list-disc space-y-1 overflow-auto pl-5">{marked.map(user => <li className="break-all" key={user.id}>{user.email}</li>)}</ul>
+        <label className="block max-w-xs font-semibold">Type {confirmation} to confirm
+          <input className={field} name="confirmation" required autoComplete="off" />
+        </label>
+        <button className="min-h-11 rounded-lg bg-red-800 px-3 py-2 font-semibold text-white" disabled={mutation.busy}>Permanently delete marked accounts</button>
+        <Feedback text={mutation.error} error />
+      </form>}
+    </section>}
     <Feedback text={results.loading ? 'Loading accounts…' : results.error} error={!!results.error} />
     <div className="space-y-3">
       {results.data?.items.map(user => <article key={user.id} className={panel}>
@@ -81,6 +121,15 @@ export function AdminUsers() {
             <p className="break-all text-sm">{user.email}</p>
             <p className="mt-1 text-xs text-slate-600">{user.status} · {user.emailConfirmed ? 'Email verified' : 'Email unverified'} · {user.roles.join(', ') || 'No explicit roles'}</p>
           </div>
+          {canDelete && actor.id !== user.id && <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" aria-label={`Mark ${user.email} for deletion`} checked={marked.some(item => item.id === user.id)}
+              disabled={mutation.busy || (marked.length >= 50 && !marked.some(item => item.id === user.id))}
+              onChange={event => {
+                const checked = event.currentTarget.checked
+                setMarked(current => checked ? [...current, user] : current.filter(item => item.id !== user.id))
+                setReviewing(false)
+              }} /> Mark for deletion
+          </label>}
           <button className={quiet} aria-expanded={selected === user.id} onClick={() => setSelected(selected === user.id ? undefined : user.id)}>
             {selected === user.id ? 'Close details' : 'View details'}
           </button>
@@ -100,6 +149,11 @@ function AdminUserDetails({ target, changed }: { target: AdminUser; changed: () 
   const roles = useAccountResource<Role[]>(can('identity.users.roles.assign') && user.permissions.includes('identity.roles.read') ? '/api/admin/roles' : null)
   const available = roles.data?.filter(role => role.name !== 'User' && !memberships.data?.some(item => item.id === role.id))
   const mutation = useAdminMutation()
+  async function deleteAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const email = new FormData(event.currentTarget).get('confirmation')
+    if (await mutation.run(`/api/admin/users/${target.id}`, 'DELETE', { email })) changed()
+  }
   async function status(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (await mutation.run(`/api/admin/users/${target.id}/status`, 'PATCH', { status: new FormData(event.currentTarget).get('status') })) changed()
@@ -133,6 +187,16 @@ function AdminUserDetails({ target, changed }: { target: AdminUser; changed: () 
         {available.map(role => <option value={role.id} key={role.id}>{role.name}</option>)}</select></label>
       <button disabled={mutation.busy} className={action}>Assign role</button>
     </form>}
+    {can('identity.users.status.manage') && user.roles.includes('SuperAdmin') && <details className="rounded-lg border border-red-300 p-3">
+      <summary className="cursor-pointer font-semibold text-red-800">Delete user permanently</summary>
+      <form method="post" onSubmit={deleteAccount} className="mt-3 space-y-3">
+        <p className="text-sm">This deletes the account, uploaded files, and related marketplace records, including bookings and quotations involving other users. This cannot be undone.</p>
+        <label className="block text-sm font-semibold">Type {target.email} to confirm
+          <input name="confirmation" type="email" className={field} required autoComplete="off" />
+        </label>
+        <button className="min-h-11 rounded-lg bg-red-800 px-3 py-2 font-semibold text-white" disabled={mutation.busy}>Permanently delete user</button>
+      </form>
+    </details>}
     <Feedback text={mutation.error || memberships.error} error />
   </div>
 }

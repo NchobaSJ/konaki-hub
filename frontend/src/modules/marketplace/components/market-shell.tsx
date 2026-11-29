@@ -13,7 +13,8 @@ export function MarketHeader({ signedIn = false }: { signedIn?: boolean }) {
       <nav aria-label="Marketplace" className="hidden items-center gap-3 lg:flex">
         <Link className={navLink} href="/explore">Explore</Link>
         <Link className={navLink} href="/categories">Categories</Link>
-        <span className="px-2 text-sm text-slate-600">Jobs <small className="text-xs text-slate-500">Soon</small></span>
+        <Link className={navLink} href="/pricing">Pricing</Link>
+        <Link className={navLink} href="/marketplace/jobs">Job board</Link>
         <span className="px-2 text-sm text-slate-600">Procurement <small className="text-xs text-slate-500">Soon</small></span>
       </nav>
       <div className="hidden items-center gap-4 lg:flex">
@@ -32,7 +33,7 @@ export function MarketHeader({ signedIn = false }: { signedIn?: boolean }) {
           {signedIn ? <Link href="/dashboard" className={navLink}>My Workspace</Link> : <>
             <Link href="/login" className={navLink}>Sign In</Link><Link href="/register" className={marketButton}>Get Started</Link>
           </>}
-          <p className="px-2 pt-2 text-xs text-slate-600">Jobs and Procurement are coming soon.</p>
+          <Link className={navLink} href="/pricing">Pricing</Link>
         </nav>
       </details>
     </div>
@@ -44,7 +45,7 @@ export function MarketFooter() {
     <div className={`grid gap-8 py-10 sm:grid-cols-3 ${marketWidth}`}>
       <div><Link href="/" className="text-3xl font-bold">konaki.</Link><p className="mt-2 text-sm text-emerald-100">Discover services across Lesotho.</p></div>
       <nav aria-label="Footer marketplace" className="grid content-start gap-3 text-sm"><Link href="/explore">Explore services</Link><Link href="/categories">Browse categories</Link><Link href="/register">Create an account</Link></nav>
-      <div className="space-y-2 text-sm text-emerald-100"><p>Jobs and Procurement are coming soon.</p><p>© {new Date().getFullYear()} Konaki</p></div>
+      <div className="space-y-2 text-sm text-emerald-100"><p>Procurement is coming soon.</p><p>© {new Date().getFullYear()} Konaki</p></div>
     </div>
   </footer>
 }

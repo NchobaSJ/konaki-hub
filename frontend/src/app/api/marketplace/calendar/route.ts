@@ -1,0 +1,4 @@
+import { accountEndpoint } from '@/modules/identity/services/session-api'
+
+export const GET = accountEndpoint({ method: 'GET', path: '/api/marketplace/calendar' })
+export const PUT = accountEndpoint({ method: 'PUT', body: true, path: '/api/marketplace/calendar' })

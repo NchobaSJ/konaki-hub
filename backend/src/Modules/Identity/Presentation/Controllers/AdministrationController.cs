@@ -115,6 +115,53 @@ public sealed class AdministrationController(KonakiIdentityDbContext database, U
         return NoContent();
     }
 
+    [HttpDelete("users/{userId:guid}"), Authorize(Policy = "identity.users.status.manage")]
+    public Task<IActionResult> DeleteUser(Guid userId, DeleteUserRequest input,
+        [FromServices] IAccountContentDeletion deletion, CancellationToken ct) =>
+        DeleteUsers([userId], input.Email, deletion, ct);
+
+    [HttpPost("users/bulk-delete"), Authorize(Policy = "identity.users.status.manage")]
+    public Task<IActionResult> BulkDelete(BulkDeleteRequest input,
+        [FromServices] IAccountContentDeletion deletion, CancellationToken ct)
+    {
+        if (input.Ids.Any(id => id == Guid.Empty) || input.Ids.Distinct().Count() != input.Ids.Length
+            || input.Confirmation != $"DELETE {input.Ids.Length}")
+            return Task.FromResult<IActionResult>(BadRequest(new { message = "Check the selected accounts and confirmation text." }));
+        return DeleteUsers(input.Ids, null, deletion, ct);
+    }
+
+    private async Task<IActionResult> DeleteUsers(Guid[] ids, string? email, IAccountContentDeletion deletion, CancellationToken ct)
+    {
+        if (ids.Contains(User.UserId())) return Forbid();
+        await using var transaction = await sessions.LockAsync(IdentitySetup.AdministrativeLock);
+        var grant = await GetGrant("identity.users.status.manage");
+        if (grant is null || !grant.Value.Roles.Contains("SuperAdmin")) return Forbid();
+
+        foreach (var id in ids.Order())
+            await database.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({id.ToString()}, 2001))", ct);
+        var targets = await database.Users.Where(user => ids.Contains(user.Id)).OrderBy(user => user.Id).ToArrayAsync(ct);
+        if (targets.Length != ids.Length)
+            return NotFound(new { message = "One or more selected accounts no longer exist. Refresh your selection." });
+        if (email is not null && !string.Equals(email.Trim(), targets[0].Email, StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { message = "Enter the account’s email address to confirm deletion." });
+
+        // The actor is an active SuperAdmin and cannot be included in this transaction.
+        await deletion.DeleteAsync(ids, ct);
+        foreach (var target in targets)
+        {
+            if (!(await users.DeleteAsync(target)).Succeeded) return Conflict();
+            sessions.Audit("account_deleted", "succeeded", User.UserId(), User.SessionId());
+        }
+        await database.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return NoContent();
+    }
+
+    public sealed record DeleteUserRequest([Required, StringLength(254)] string Email);
+    public sealed record BulkDeleteRequest([Required, MinLength(1), MaxLength(50)] Guid[] Ids,
+        [Required, StringLength(12)] string Confirmation);
+
     [HttpGet("roles"), Authorize(Policy = "identity.roles.read")]
     public async Task<IActionResult> ListRoles() =>
         Ok((await database.Roles.OrderBy(role => role.Name).ToArrayAsync()).Select(SafeRole));
@@ -163,7 +210,7 @@ public sealed class AdministrationController(KonakiIdentityDbContext database, U
         return Ok(PermissionCatalogue.Keys.Where(key => string.IsNullOrWhiteSpace(search)
             || key.Contains(search, StringComparison.OrdinalIgnoreCase)).Select(key => new
             {
-                Key = key, Name = string.Join(' ', key.Split('.').Skip(1)), Module = "Identity",
+                Key = key, Name = string.Join(' ', key.Split('.').Skip(1)), Module = key.StartsWith("marketplace.") ? "Marketplace" : "Identity",
                 Description = $"Allows {string.Join(' ', key.Split('.').Skip(1))}.",
                 Roles = PermissionCatalogue.BuiltIn.Where(item => item.Value.Contains(key) || item.Key == "User" && PermissionCatalogue.Personal.Contains(key))
                     .Select(item => item.Key).Concat(associations.Where(item => item.ClaimValue == key).Select(item => item.Name!)).Distinct(),

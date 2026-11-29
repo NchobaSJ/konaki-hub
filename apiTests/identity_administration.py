@@ -19,10 +19,11 @@ def execute(*args, **kwargs):
 
 
 @contextmanager
-def isolated_stack():
+def isolated_stack(include_marketplace=False):
     suffix = uuid.uuid4().hex[:8]
     database = f"konaki-admin-db-{suffix}"
     api = f"konaki-admin-api-{suffix}"
+    worker = f"konaki-admin-worker-{suffix}"
     password = secrets.token_hex(24)
     execute("docker", "run", "--rm", "-d", "--network", PROJECT_NETWORK, "--name", database,
             "--tmpfs", "/var/lib/postgresql/data", "-e", "POSTGRES_PASSWORD", "-e", "POSTGRES_DB=konaki",
@@ -39,16 +40,31 @@ def isolated_stack():
         connection = f"Host={database};Port=5432;Database=konaki;Username=postgres;Password={password}"
         execute("docker", "compose", "exec", "-T", "konaki-api", "sh", "-ec",
                 'read -r ConnectionStrings__DefaultConnection; export ConnectionStrings__DefaultConnection; '
-                'exec dotnet ef database update --no-build --project src/Modules/Identity --startup-project src/Konaki.Api',
+                'exec dotnet ef database update --no-build --context KonakiIdentityDbContext --project src/Modules/Identity --startup-project src/Konaki.Api',
+                input=connection + "\n")
+        execute("docker", "compose", "exec", "-T", "konaki-api", "sh", "-ec",
+                'read -r ConnectionStrings__DefaultConnection; export ConnectionStrings__DefaultConnection; '
+                'exec dotnet ef database update --no-build --context MarketplaceDbContext '
+                '--project src/Modules/Marketplace --startup-project src/Konaki.Api',
                 input=connection + "\n")
         execute("docker", "compose", "run", "--rm", "-d", "--no-deps", "--name", api, "-p", "127.0.0.1::8080",
-                "-e", "ConnectionStrings__DefaultConnection", "konaki-api", "dotnet", API_DLL,
+                "-e", "ConnectionStrings__DefaultConnection", "-e", "Marketplace__MediaPath=/tmp/konaki-test-media",
+                "konaki-api", "dotnet", API_DLL,
                 env=os.environ | {"ConnectionStrings__DefaultConnection": connection})
         try:
             address = subprocess.check_output(["docker", "port", api, "8080/tcp"], text=True).strip()
             base = "http://" + address
             wait_api(base)
-            yield base, api
+            if include_marketplace:
+                execute("docker", "compose", "run", "--rm", "-d", "--no-deps", "--name", worker,
+                        "-e", "ConnectionStrings__DefaultConnection", "konaki-worker",
+                        "dotnet", "/app/src/Konaki.Worker/bin/Debug/net10.0/Konaki.Worker.dll",
+                        env=os.environ | {"ConnectionStrings__DefaultConnection": connection})
+            try:
+                yield base, api
+            finally:
+                if include_marketplace:
+                    execute("docker", "stop", worker)
         finally:
             execute("docker", "stop", api)
     finally:

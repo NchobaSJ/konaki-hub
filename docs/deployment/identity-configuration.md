@@ -7,7 +7,7 @@ openssl rand -base64 48
 docker compose config --quiet
 docker compose up -d
 docker compose exec -T konaki-api dotnet tool restore
-docker compose exec -T konaki-api dotnet ef database update --project src/Modules/Identity --startup-project src/Konaki.Api
+docker compose exec -T konaki-api dotnet ef database update --context KonakiIdentityDbContext --project src/Modules/Identity --startup-project src/Konaki.Api
 ```
 
 | Setting | Default |
@@ -40,3 +40,11 @@ Open the workspace picker and choose Platform Administration. The bootstrap comm
 ## Check locally
 
 Run `python3 apiTests/identity_access.py` for API and BFF coverage and `python3 apiTests/email_verification_browser.py` for Chrome end-to-end checks. These tests create unique nonprivileged development accounts. Run `python3 apiTests/identity_administration.py` after compiling and restoring the EF tool to check bootstrap and privileged operations against a disposable PostgreSQL instance. The optional `--password-expiry` flag on the Identity integration suite checks expiration using a one-minute reset token and a temporary API container. The Chrome suite also accepts `--workspace-only` to run the signed-in portion independently. See [Mailpit development](mailpit-development.md) for email capture and frontend build commands.
+
+## Permanently delete an account
+
+A SuperAdmin can open **Administration → Users → View details → Delete user permanently**. Type the target account’s email to confirm. An administrator cannot delete their own account. The last active SuperAdmin is protected.
+
+The transaction removes the sign-in account, sessions and owned marketplace records. It also removes records tied to the deleted account’s jobs or offers, including shared quotations and bookings. The remaining security audit records that a SuperAdmin performed a deletion. It omits the deleted account’s details. File cleanup is queued in the same transaction and the API retries removal from active object storage. Backups and mail already delivered have their own retention and are outside this operation.
+
+To delete several accounts, mark up to 50 users in **Users** and select **Review marked accounts**. Check the email list, then type the confirmation shown. The database deletion succeeds for the whole selection or leaves all selected accounts in place.

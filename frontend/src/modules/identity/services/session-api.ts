@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { safeReturnPath } from './return-path'
@@ -15,7 +15,7 @@ const noStore = { 'Cache-Control': 'no-store' }
 const guid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT'
-type Endpoint = { method: Method; path: string; public?: boolean; body?: boolean; login?: boolean; clear?: boolean }
+type Endpoint = { method: Method; path: string; public?: boolean; body?: boolean; login?: boolean; clear?: boolean; viewer?: boolean; multipart?: boolean }
 type Tokens = { accessToken: string; refreshToken: string; expiresIn: number; refreshExpiresIn: number }
 const refreshes = new Map<string, Promise<Tokens | number>>()
 
@@ -67,6 +67,35 @@ async function readBody(request: Request) {
   }
 }
 
+async function readMultipart(request: Request) {
+  const limit = 10 * 1024 * 1024 + 64 * 1024
+  if (!request.headers.get('content-type')?.toLowerCase().startsWith('multipart/form-data;'))
+    return failure(415, 'Upload an image as multipart form data.')
+  if (Number(request.headers.get('content-length')) > limit)
+    return failure(413, 'The image is too large.')
+  const reader = request.body?.getReader()
+  if (!reader) return failure(400, 'An image is required.')
+  const chunks: Uint8Array[] = []
+  let length = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    length += value.byteLength
+    if (length > limit) {
+      await reader.cancel()
+      return failure(413, 'The image is too large.')
+    }
+    chunks.push(value)
+  }
+  const data = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    data.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return data.buffer
+}
+
 function rotation(token: string) {
   const key = createHash('sha256').update(token).digest('hex')
   const active = refreshes.get(key)
@@ -110,11 +139,15 @@ export async function forwardSession(request: Request, endpoint: Endpoint) {
   const access = (await cookies()).get(accessCookie)?.value
   if (!endpoint.public && !access) return failure(401, 'Sign in again to continue.')
   try {
-    const body = endpoint.body ? await readBody(request) : undefined
+    const visitorName = `${prefix}konaki-market-viewer`
+    const existingVisitor = endpoint.viewer ? (await cookies()).get(visitorName)?.value : undefined
+    const visitor = endpoint.viewer ? existingVisitor && guid.test(existingVisitor) ? existingVisitor : randomUUID() : undefined
+    const body = visitor ? JSON.stringify({ visitor }) : endpoint.multipart ? await readMultipart(request)
+      : endpoint.body ? await readBody(request) : undefined
     if (body instanceof NextResponse) return body
     const headers = new Headers()
-    if (!endpoint.public && access) headers.set('Authorization', `Bearer ${access}`)
-    if (body) headers.set('Content-Type', 'application/json')
+    if ((!endpoint.public || endpoint.viewer) && access) headers.set('Authorization', `Bearer ${access}`)
+    if (body) headers.set('Content-Type', endpoint.multipart ? request.headers.get('content-type')! : 'application/json')
     if (endpoint.login) headers.set('User-Agent', (request.headers.get('user-agent') ?? '').slice(0, 512))
     const query = new URL(request.url).search
     const response = await upstream(endpoint.path + query, { method: endpoint.method, headers, body })
@@ -126,8 +159,11 @@ export async function forwardSession(request: Request, endpoint: Endpoint) {
       return signedIn
     }
     const forwarded = new NextResponse(response.body, {
-      status: response.status, headers: { ...noStore, 'Content-Type': response.headers.get('content-type') ?? 'application/json' },
+      status: response.status, headers: { ...noStore, 'Content-Type': response.headers.get('content-type') ?? 'application/json', 'X-Content-Type-Options': 'nosniff' },
     })
+    if (visitor && visitor !== existingVisitor && response.ok) {
+      forwarded.cookies.set(visitorName, visitor, { ...cookieOptions, maxAge: 30 * 24 * 60 * 60 })
+    }
     return endpoint.clear && response.ok ? clearTokens(forwarded) : forwarded
   } catch {
     return failure(503, 'The account service is temporarily unavailable.')

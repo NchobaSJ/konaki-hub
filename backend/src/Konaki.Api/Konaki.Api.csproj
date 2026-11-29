@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Modules\Identity\Konaki.Identity.csproj" />
+    <ProjectReference Include="../Modules/Marketplace/Konaki.Marketplace.csproj" />
     <ProjectReference Include="..\Konaki.Infrastructure\Konaki.Infrastructure.csproj" />
   </ItemGroup>
 

@@ -62,7 +62,7 @@ async def test_workspace(open_page, until, evaluate, command, email, secret):
     print("PASS browser login, reload, sessions, administration denial, logout and protected navigation")
 
 
-async def browser_test(profile, workspace_only=False):
+async def browser_test(profile, workspace_only=False, pricing_only=False):
     chrome = subprocess.Popen(
         [os.getenv("KONAKI_TEST_CHROME", "google-chrome"), "--headless", "--disable-gpu",
          "--no-first-run", "--remote-debugging-port=0", f"--user-data-dir={profile}", "about:blank"],
@@ -118,6 +118,33 @@ async def browser_test(profile, workspace_only=False):
 
             async def open_page(path):
                 await command("Page.navigate", url=FRONTEND + path)
+
+            if pricing_only:
+                await open_page("/pricing")
+                await until("document.querySelectorAll('main article').length === 3", "Three pricing plans did not render")
+                expected = ["Free Forever M0", "Starter M30", "Pro M70"]
+                expected_cards = await evaluate("""[...document.querySelectorAll('main article')].map(card =>
+                    [card.querySelector('h2').textContent, card.querySelector('p').textContent.split(' /')[0]].join(' '))""")
+                assert expected_cards == expected, expected_cards
+                for width, height in [(320, 568), (375, 667), (390, 844), (430, 932),
+                                      (768, 1024), (1366, 768), (1440, 900), (1920, 1080)]:
+                    await command("Emulation.setDeviceMetricsOverride", width=width, height=height,
+                                  deviceScaleFactor=1, mobile=False)
+                    await until(f"window.innerWidth === {width}", "Requested viewport not applied")
+                    assert await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), width
+                    assert await evaluate("[...document.querySelectorAll('main article a')].every(a => a.getBoundingClientRect().height >= 44)")
+                    output = os.getenv("KONAKI_TEST_SCREENSHOTS")
+                    if output and width in (390, 1440):
+                        folder = Path(output)
+                        folder.mkdir(parents=True, exist_ok=True)
+                        image = await command("Page.captureScreenshot", format="png")
+                        (folder / f"pricing-{width}.png").write_bytes(base64.b64decode(image["data"]))
+                await evaluate("document.querySelector('main details summary').focus()")
+                await command("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter", windowsVirtualKeyCode=13, nativeVirtualKeyCode=13, text="\r")
+                await command("Input.dispatchKeyEvent", type="keyUp", key="Enter", code="Enter", windowsVirtualKeyCode=13, nativeVirtualKeyCode=13)
+                await until("document.querySelector('main details').open", "Pricing FAQ did not open from the keyboard")
+                print("PASS all three pricing cards, eight requested viewports, touch targets and keyboard FAQ")
+                return
 
             if workspace_only:
                 _, email, secret = new_account()
@@ -337,4 +364,5 @@ async def browser_test(profile, workspace_only=False):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="konaki-verification-chrome-", ignore_cleanup_errors=True) as directory:
-        asyncio.run(browser_test(directory, workspace_only="--workspace-only" in sys.argv))
+        asyncio.run(browser_test(directory, workspace_only="--workspace-only" in sys.argv,
+                                 pricing_only="--pricing-only" in sys.argv))
