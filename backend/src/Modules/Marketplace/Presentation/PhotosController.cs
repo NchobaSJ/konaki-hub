@@ -111,6 +111,12 @@ public sealed class PhotosController(MarketplaceDbContext database, IObjectStora
         Ok((await database.Photos.Where(row => row.ProviderId != null && row.Status == "PendingReview" && row.DeletedAt == null)
             .OrderBy(row => row.CreatedAt).Take(100).ToArrayAsync(ct)).Select(Describe));
 
+    [Authorize(Policy = "marketplace.media.review"), HttpGet("providers/{id:guid}/photos/review")]
+    public async Task<IActionResult> ReviewProviderPhotos(Guid id, CancellationToken ct) =>
+        Ok((await database.Photos.AsNoTracking().Where(row => row.ProviderId == id && row.DeletedAt == null)
+            .OrderBy(row => row.Status != "PendingReview").ThenBy(row => row.CreatedAt).ThenBy(row => row.Id)
+            .ToArrayAsync(ct)).Select(Describe));
+
     [Authorize(Policy = "marketplace.media.review"), HttpPost("photos/{id:guid}/approve")]
     public Task<IActionResult> Approve(Guid id, CancellationToken ct) => Review(id, "Approved", ct);
 
@@ -139,7 +145,7 @@ public sealed class PhotosController(MarketplaceDbContext database, IObjectStora
     [Authorize(Policy = "marketplace.media.review"), HttpGet("photos/{id:guid}/review")]
     public async Task<IActionResult> ReviewImage(Guid id, bool thumbnail, CancellationToken ct) =>
         Read(await database.Photos.SingleOrDefaultAsync(row => row.Id == id && row.ProviderId != null
-            && row.Status == "PendingReview" && row.DeletedAt == null, ct), thumbnail);
+            && row.DeletedAt == null, ct), thumbnail);
 
     [Authorize, HttpDelete("photos/{id:guid}")]
     public async Task<IActionResult> Remove(Guid id, CancellationToken ct)

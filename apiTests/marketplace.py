@@ -96,6 +96,10 @@ def main(base, container):
     api(f"providers/{profile_id}/submit", "POST", token=owner, status=204)
     api(f"providers/{profile_id}/publish", "POST", token=owner, status=403)
     assert api("providers/review-queue", token=reviewer)[0]["id"] == profile_id
+    assert any(item["id"] == profile_id for item in api("providers/reviews?page=1", token=reviewer)["items"])
+    assert not api("providers/reviews?page=1&search=NoMatchingReview987", token=reviewer)["items"]
+    assert api(f"providers/{profile_id}/review", token=reviewer)["description"] == payload["description"]
+    api(f"providers/{profile_id}/review", token=owner, status=403)
     api(f"providers/{profile_id}/publish", "POST", token=reviewer, status=204)
     public_contact = api(f"providers/{slug}")
     assert public_contact["businessPhone"] == payload["businessPhone"] and public_contact["businessEmail"] == payload["businessEmail"]
@@ -184,6 +188,8 @@ def main(base, container):
     self_application = upload_photo(base, f"providers/{reviewer_profile['id']}/verification", reviewer,
                                     purpose="Licence", field="kind")
     assert all(row["id"] != self_application["id"] for row in api("verification/queue", token=reviewer))
+    assert all(row["id"] != self_application["id"]
+               for row in api("verification/queue?page=1&kind=Licence", token=reviewer)["items"])
     api(f"verification/{self_application['id']}/evidence", token=reviewer, status=404)
     api(f"verification/{self_application['id']}/decision", "POST",
         {"outcome":"Approved","reason":"Self-review prohibited."}, reviewer, 404)
@@ -212,6 +218,10 @@ def main(base, container):
     api(f"photos/{image_id}/private", token=customer, status=404)
     api(f"photos/{image_id}/approve", "POST", token=owner, status=403)
     assert any(photo["id"] == image_id for photo in api("photos/review-queue", token=reviewer))
+    assert any(item["id"] == profile_id and item["pendingPhotos"] > 0
+               for item in api("providers/reviews?page=1&filter=photos", token=reviewer)["items"])
+    assert api(photo_path + "/review", token=reviewer)[0]["id"] == image_id
+    api(photo_path + "/review", token=owner, status=403)
     preview = api(f"photos/{image_id}/review?thumbnail=true", token=reviewer)
     assert preview[:4] == b"RIFF" and preview[8:12] == b"WEBP"
     api(f"photos/{image_id}/approve", "POST", token=reviewer, status=204)
@@ -820,6 +830,44 @@ def main(base, container):
         raise AssertionError("Expected both notices to be marked complete")
     assert notice_count(reminder) == notice_count(expiry) == 1
     print("PASS Free Forever fallback, listing expiry, renewal reminder and expiry email")
+
+    quote_href = f"/marketplace/quotations/{submitted['id']}"
+    notice = next(item for item in api("notifications", token=customer)["items"]
+                  if item["href"] == quote_href and item["kind"] == "QuotationReceived")
+    assert notice["readAt"] is None
+    api(f"notifications/{notice['id']}/read", "POST", token=owner, status=404)
+    api(f"notifications/{notice['id']}/read", "POST", token=customer, status=204)
+    assert next(item for item in api("notifications", token=customer)["items"] if item["id"] == notice["id"])["readAt"]
+
+    api(f"jobs/{job_id}", "DELETE", token=owner, status=404)
+    api(f"jobs/{job_id}", "DELETE", token=customer, status=204)
+    api(f"jobs/{job_id}", "DELETE", token=customer, status=404)
+    api(f"jobs/{job_id}", token=customer, status=404)
+    api(f"quotations/{submitted['id']}", token=owner, status=404)
+    assert not any(item["href"] == quote_href for item in api("notifications", token=customer)["items"])
+    deleted = [item for item in api("notifications", token=owner)["items"] if item["kind"] == "JobDeleted"]
+    assert len(deleted) == 1 and deleted[0]["jobTitle"] == payload_job["title"] and deleted[0]["href"] is None
+    assert not any(item["kind"] == "JobDeleted" for item in api("notifications", token=bidder)["items"])
+    api("notifications/read-all", "POST", token=owner, status=204)
+    assert api("notifications", token=owner)["unread"] == 0
+
+    assert any(item["kind"] == "BookingConfirmed" and item["href"] == "/marketplace/bookings"
+               for item in api("notifications", token=customer)["items"])
+    api("admin/jobs?page=1", token=customer, status=403)
+    api(f"admin/jobs/{award_job}", "DELETE", token=customer, status=403)
+    draft = api("jobs", "POST", payload_job, customer, 201)["id"]
+    api(f"admin/jobs/{draft}", "DELETE", token=reviewer, status=404)
+    category = payload_job["category"]
+    matches = api(f"admin/jobs?page=1&category={category}", token=reviewer)
+    assert matches["total"] > 0 and all(item["category"] == category and item["id"] != draft for item in matches["items"])
+    assert not api("admin/jobs?page=1&search=NoMatchingJob987", token=reviewer)["items"]
+    api(f"admin/jobs/{award_job}", "DELETE", token=reviewer, status=204)
+    assert all(booking["jobId"] != award_job for booking in api("bookings/mine", token=customer))
+    for provider_token in (winner, loser):
+        assert any(item["kind"] == "JobRemovedByModeration" and item["readAt"] is None
+                   for item in api("notifications", token=provider_token)["items"])
+    assert any(item["kind"] == "YourJobRemovedByModeration" for item in api("notifications", token=customer)["items"])
+    print("PASS job deletion, bidder notifications, quotation links and recipient-only read state")
 
     owner_uuid = uuid.UUID(owner_id)
     file_keys = test_sql(f"""SELECT "ObjectKey" FROM marketplace.provider_verifications

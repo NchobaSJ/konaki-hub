@@ -5,7 +5,6 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { sessionRequest } from '@/modules/identity/services/account-client'
 import { responseMessage, useAccountResource } from '@/modules/identity/hooks/use-account-resource'
 import { action, Feedback, field, panel, quiet, useWorkspaceProfile, WorkspaceTitle } from '@/modules/identity/components/workspace-shell'
-import { ProviderDirectoryAdmin } from './provider-directory-admin'
 import { ProfileShare } from './profile-share'
 import { ContactFields, JobContactPreferences, readJobContact } from './job-contact-preferences'
 import { ProviderOfferings } from './provider-offerings'
@@ -212,10 +211,28 @@ function QuoteComparison({ id }: { id: string }) {
 }
 
 export function CustomerJobs() {
+  const { currentWorkspace, workspacesLoading, switchingWorkspace, switchWorkspace, reloadWorkspaces } = useWorkspaceProfile()
+
+  if (workspacesLoading) return <Feedback text="Loading your workspace…" />
+  if (!currentWorkspace) return <button type="button" className={quiet} onClick={reloadWorkspaces}>Retry loading your workspace</button>
+  if (currentWorkspace.id === 'provider') return <section className={panel}>
+    <WorkspaceTitle title="Switch to the customer workspace?" intro="Switch to your customer workspace to post a job and receive quotations from providers." />
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className={action} disabled={switchingWorkspace}
+        onClick={() => void switchWorkspace('personal', '/marketplace/my-jobs')}>
+        {switchingWorkspace ? 'Switching workspace…' : 'Switch and continue'}
+      </button>
+      <Link href="/marketplace/jobs" className={quiet}>Back to job board</Link>
+    </div>
+  </section>
+
+  return <CustomerJobEditor />
+}
+
+function CustomerJobEditor() {
   const jobs = useAccountResource<Job[]>('/api/marketplace/jobs/mine')
   const change = useAction()
   const [selected, setSelected] = useState<string>()
-  const [editing, setEditing] = useState<Job>()
   const [contactVersion, setContactVersion] = useState(0)
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -223,72 +240,49 @@ export function CustomerJobs() {
     const data = new FormData(form)
     const deadline = new Date(String(data.get('deadline')))
     if (Number.isNaN(deadline.valueOf())) return
-    const path = editing ? `jobs/${editing.id}` : 'jobs'
-    if (await change.run(path, editing ? 'PATCH' : 'POST', {
+    if (await change.run('jobs', 'POST', {
       title: data.get('title'), description: data.get('description'), district: data.get('district'),
       category: data.get('category'), budget: data.get('budget') ? Number(data.get('budget')) : null, deadline: deadline.toISOString(),
-      contact: editing ? undefined : readJobContact(data),
-    })) { form.reset(); setContactVersion(version => version + 1); setEditing(undefined); jobs.reload() }
+      contact: readJobContact(data),
+    })) { form.reset(); setContactVersion(version => version + 1); jobs.reload() }
   }
   async function transition(id: string, next: string) {
     if (await change.run(`jobs/${id}/${next}`)) jobs.reload()
   }
+  async function deleteJob(job: Job) {
+    if (!window.confirm(`Permanently delete “${job.title}”? This also removes its quotations and any associated booking and history. Providers who bid will be notified.`)) return
+    if (await change.run(`jobs/${job.id}`, 'DELETE')) jobs.reload()
+  }
   return <>
     <WorkspaceTitle title="My marketplace jobs" intro="Describe the work and choose a district. Your account details never appear on the public job board." />
-    <form key={editing?.id ?? 'new'} method="post" onSubmit={create} className={`${panel} mb-6 grid max-w-3xl gap-4`}>
-      <h2 className="text-xl font-semibold text-[#163e35]">{editing ? 'Edit draft' : 'Draft a job'}</h2>
-      <label className="text-sm font-semibold">Title<input name="title" maxLength={100} className={field} required defaultValue={editing?.title} /></label>
-      <label className="text-sm font-semibold">Description<textarea name="description" maxLength={2500} className={field} rows={4} required defaultValue={editing?.description}
+    <form method="post" onSubmit={create} className={`${panel} mb-6 grid max-w-3xl gap-4`}>
+      <h2 className="text-xl font-semibold text-[#163e35]">Draft a job</h2>
+      <label className="text-sm font-semibold">Title<input name="title" maxLength={100} className={field} required /></label>
+      <label className="text-sm font-semibold">Description<textarea name="description" maxLength={2500} className={field} rows={4} required
         aria-describedby="job-privacy" /></label>
       <p id="job-privacy" className="text-sm text-slate-600">Leave out your name, phone number, email and exact street address.</p>
-      <DistrictCategory district={editing?.district} category={editing?.category} />
-      <label className="text-sm font-semibold">Quotation deadline<input name="deadline" type="datetime-local" className={field} required
-        defaultValue={editing ? new Date(new Date(editing.deadline).valueOf() - new Date(editing.deadline).getTimezoneOffset() * 60000).toISOString().slice(0,16) : undefined} /></label>
-      <label className="text-sm font-semibold">Budget in LSL (optional)<input name="budget" type="number" min="1" max="100000000" step="0.01" className={field} defaultValue={editing?.budget ?? undefined} /></label>
-      {!editing && <ContactFields key={contactVersion} />}
-      <Feedback text={change.message} error />
-      <div className="flex flex-wrap gap-2"><button className={action} disabled={change.busy}>Save draft</button>
-        {editing && <button type="button" className={quiet} onClick={() => setEditing(undefined)}>Cancel editing</button>}</div>
+      <DistrictCategory />
+      <label className="text-sm font-semibold">Quotation deadline<input name="deadline" type="datetime-local" className={field} required /></label>
+      <label className="text-sm font-semibold">Budget in LSL (optional)<input name="budget" type="number" min="1" max="100000000" step="0.01" className={field} /></label>
+      <ContactFields key={contactVersion} />
+      <div><button className={action} disabled={change.busy}>Save draft</button></div>
     </form>
+    <Feedback text={change.message} error />
     <Feedback text={jobs.loading ? 'Loading jobs…' : jobs.error} error={!!jobs.error} />
     <div className="grid gap-4">{jobs.data?.map(job => <article key={job.id} className={panel}>
       <h2 className="text-xl font-semibold text-[#163e35]">{job.title}</h2><p className="mt-1 text-sm">{job.status} · {job.district}</p>
       <p className="my-2 whitespace-pre-wrap break-words text-sm">{job.description}</p>
       <div className="flex flex-wrap gap-2">
-        {job.status === 'Draft' && <><button className={quiet} onClick={() => setEditing(job)}>Edit draft</button>
-          <button className={action} onClick={() => { if (window.confirm('Publish this anonymous job on the public job board?')) void transition(job.id, 'publish') }} disabled={change.busy}>Publish job</button></>}
+        {job.status === 'Draft' && <button className={action} onClick={() => { if (window.confirm('Publish this anonymous job on the public job board?')) void transition(job.id, 'publish') }} disabled={change.busy}>Publish job</button>}
         {job.status === 'Open' && <button className={quiet} onClick={() => transition(job.id, 'close')} disabled={change.busy}>Close to new quotes</button>}
         {['Open','Draft'].includes(job.status) && <button className={quiet} onClick={() => { if (window.confirm('Cancel this job?')) void transition(job.id, 'cancel') }} disabled={change.busy}>Cancel job</button>}
         {job.status !== 'Draft' && <button className={quiet} onClick={() => setSelected(selected === job.id ? undefined : job.id)} aria-expanded={selected === job.id}>View quotations</button>}
+        <button type="button" className={`${quiet} text-red-800`} disabled={change.busy}
+          onClick={() => void deleteJob(job)}>Delete permanently</button>
       </div>
       {selected === job.id && <QuoteComparison id={job.id} />}
       {['Draft', 'Open', 'Awarded'].includes(job.status) && <JobContactPreferences id={job.id} />}
       <MarketplacePhotos jobId={job.id} editable={job.status === 'Draft'} />
     </article>)}</div>
-  </>
-}
-
-export function ProviderReview() {
-  const { user } = useWorkspaceProfile()
-  const queue = useAccountResource<Provider[]>('/api/marketplace/providers/review-queue')
-  const change = useAction()
-  async function review(id: string, decision: string) {
-    if (await change.run(`providers/${id}/${decision}`)) queue.reload()
-  }
-  return <>
-    <WorkspaceTitle title="Provider publication review" intro="Review submitted profiles before they appear in the public marketplace." />
-    <Feedback text={queue.loading ? 'Loading review queue…' : queue.error || change.message} error={!!(queue.error || change.message)} />
-    {queue.data?.length === 0 && <p>No profiles are waiting for review.</p>}
-    <div className="grid gap-4">{queue.data?.map(provider => <article key={provider.id} className={panel}>
-      <h2 className="text-xl font-semibold">{provider.name}</h2><p>{provider.type} · {provider.district}</p>
-      <p className="my-3 whitespace-pre-wrap break-words">{provider.description}</p>
-      <p className="mb-3 flex flex-wrap gap-3 text-sm">
-        {provider.businessPhone && <a className="underline" href={`tel:${provider.businessPhone}`}>Call {provider.businessPhone}</a>}
-        {provider.businessEmail && <a className="underline" href={`mailto:${encodeURIComponent(provider.businessEmail)}`}>{provider.businessEmail}</a>}
-      </p>
-      <div className="flex flex-wrap gap-2"><button disabled={change.busy} className={action} onClick={() => review(provider.id, 'publish')}>Publish</button>
-        <button disabled={change.busy} className={quiet} onClick={() => review(provider.id, 'request-changes')}>Request changes</button></div>
-    </article>)}</div>
-    {user.roles.includes('SuperAdmin') && <ProviderDirectoryAdmin />}
   </>
 }

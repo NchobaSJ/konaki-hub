@@ -46,6 +46,8 @@ public sealed class AccountContentDeletion(KonakiIdentityDbContext database) : I
                 AND "Id" IN (SELECT "JobId" FROM marketplace.bookings WHERE "Id" IN (SELECT "Id" FROM purge_booking));
             DELETE FROM marketplace.bookings WHERE "Id" IN (SELECT "Id" FROM purge_booking);
             DELETE FROM notifications.award_notices WHERE "AccountId" = ANY({userIds}) OR "JobId" IN (SELECT "Id" FROM purge_job);
+            DELETE FROM notifications.marketplace_notices WHERE "AccountId" = ANY({userIds}) OR "JobId" IN (SELECT "Id" FROM purge_job)
+                OR "Href" IN (SELECT '/marketplace/quotations/' || "Id"::text FROM purge_bid);
             DELETE FROM marketplace.quotation_versions WHERE "QuotationId" IN (SELECT "Id" FROM purge_bid);
             DELETE FROM marketplace.quotations WHERE "Id" IN (SELECT "Id" FROM purge_bid);
             DELETE FROM notifications.job_matches WHERE "JobId" IN (SELECT "Id" FROM purge_job) OR "ProviderId" IN (SELECT "Id" FROM purge_provider);

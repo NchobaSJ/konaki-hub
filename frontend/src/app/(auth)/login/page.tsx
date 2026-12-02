@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers'
 import { registrationReturnCookie } from '@/modules/identity/services/session-api'
 import Image from 'next/image'
-import Link from 'next/link'
+import { BrandLogo } from '@/components/shared/brand-logo'
 import { SignInForm } from '@/modules/identity/components/sign-in-form'
 import { safeReturnPath } from '@/modules/identity/services/return-path'
 
@@ -18,7 +18,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       </div>
     </aside>
     <div className="mx-auto grid w-full max-w-md content-center gap-8 px-6 py-12 sm:px-8">
-      <Link href="/" className="text-4xl font-bold tracking-tight text-[#163e35]">konaki.</Link>
+      <BrandLogo />
       <section><SignInForm destination={destination} /></section>
     </div>
   </main>

@@ -50,8 +50,10 @@ public sealed class QuotationController(MarketplaceDbContext database) : Control
 
         await using var tx = await database.Database.BeginTransactionAsync(ct);
         var job = (await database.Jobs.FromSqlInterpolated(
-            $"SELECT * FROM marketplace.jobs WHERE \"Id\" = {party.Id} FOR UPDATE").ToListAsync(ct)).Single();
-        var quote = await database.Quotations.SingleAsync(row => row.Id == id, ct);
+            $"SELECT * FROM marketplace.jobs WHERE \"Id\" = {party.Id} FOR UPDATE").ToListAsync(ct)).SingleOrDefault();
+        if (job is null) return NotFound();
+        var quote = await database.Quotations.SingleOrDefaultAsync(row => row.Id == id, ct);
+        if (quote is null) return NotFound();
         var now = DateTime.UtcNow;
         if (job.Status != "Open" || quote.Version != input.Version ||
             quote.Status is not ("Submitted" or "Revised" or "ChangesRequested"))
@@ -116,6 +118,13 @@ public sealed class QuotationController(MarketplaceDbContext database) : Control
             default:
                 return Conflict(new { message = "This action is unavailable for the current quotation." });
         }
+        if (actionName is "revise" or "withdraw")
+            database.Notifications.Add(new MarketplaceNotification
+            {
+                AccountId = job.CustomerId, JobId = job.Id, JobTitle = job.Title,
+                Kind = actionName == "revise" ? "QuotationRevised" : "QuotationWithdrawn",
+                Href = $"/marketplace/quotations/{quote.Id}",
+            });
         await database.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return NoContent();

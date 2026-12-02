@@ -13,6 +13,7 @@ const icons: Record<string, string> = {
   tool: 'm13 7 4-4 4 4-4 4-3-1-8 10-3-3 10-8z',
   heart: 'M12 20S3 15 3 9a4.5 4.5 0 0 1 9-1 4.5 4.5 0 0 1 9 1c0 6-9 11-9 11Z',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  bell: 'M18 8a6 6 0 0 0-12 0v5l-2 4h16l-2-4V8m-8 12a2 2 0 0 0 4 0',
   filter: 'M4 7h16M7 12h10m-7 5h4',
 }
 export function MarketIcon({ name, className = 'size-5' }: { name: string; className?: string }) {

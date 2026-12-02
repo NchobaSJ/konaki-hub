@@ -72,12 +72,24 @@ public sealed class VerificationController(MarketplaceDbContext database, IObjec
     }
 
     [Authorize(Policy = ReviewPolicy), HttpGet("verification/queue")]
-    public async Task<IActionResult> Queue(CancellationToken ct) =>
-        Ok(await (from request in database.Verifications
-                  join provider in database.Providers on request.ProviderId equals provider.Id
-                  where request.Status == "Pending" && request.OwnerId != User.AccountId()
-                  orderby request.SubmittedAt, request.Id
-                  select new { request.Id, request.Kind, request.SubmittedAt, provider.Name }).Take(100).ToArrayAsync(ct));
+    public async Task<IActionResult> Queue(string? search, string? kind, int? page, CancellationToken ct)
+    {
+        var query = from request in database.Verifications
+                    join provider in database.Providers on request.ProviderId equals provider.Id
+                    where request.Status == "Pending" && request.OwnerId != User.AccountId()
+                    select new { request.Id, request.Kind, request.SubmittedAt, provider.Name, provider.District };
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            query = query.Where(row => row.Name.ToLower().Contains(term));
+        }
+        if (!string.IsNullOrWhiteSpace(kind)) query = query.Where(row => row.Kind == kind);
+        var ordered = query.OrderBy(row => row.SubmittedAt).ThenBy(row => row.Id);
+        if (page is null) return Ok(await ordered.Take(100).ToArrayAsync(ct));
+        var total = await query.CountAsync(ct);
+        var items = await ordered.Skip((Math.Clamp(page.Value, 1, 1000000) - 1) * 20).Take(20).ToArrayAsync(ct);
+        return Ok(new { Items = items, Total = total });
+    }
 
     [Authorize(Policy = ReviewPolicy), HttpGet("verification/{id:guid}/evidence")]
     public async Task<IActionResult> Evidence(Guid id, CancellationToken ct)

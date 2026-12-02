@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { BrandLogo } from '@/components/shared/brand-logo'
 import { PasswordField, PasswordRequirements } from './auth-fields'
 import { useState, type FormEvent } from 'react'
 import { useClientReady } from '../hooks/use-client-ready'
@@ -49,7 +50,7 @@ export function RegisterForm({ returnTo }: { returnTo?: string }) {
 
   return (
     <section className={card}>
-      <Link href="/" className="mb-6 inline-block text-3xl font-bold tracking-tight text-[#163e35]">konaki.</Link>
+      <BrandLogo className="mb-6" />
       {account ? (
         <>
           <h1 className={heading}>Check your email</h1>

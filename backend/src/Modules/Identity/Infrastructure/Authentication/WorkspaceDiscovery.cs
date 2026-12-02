@@ -13,6 +13,7 @@ public sealed class IdentityWorkspaces : IWorkspaceContributor
     private static readonly WorkspaceDescriptor Administration = new("administration", "Administration", "Platform Administration");
     private static readonly string[] AdministrationRead = [
         "identity.users.read", "identity.roles.read", "identity.permissions.read", "identity.audit.read", "marketplace.providers.review", "marketplace.media.review", "marketplace.verification.review",
+        "marketplace.jobs.moderate",
     ];
 
     public Task<WorkspaceDescriptor[]> DiscoverAsync(Guid userId, IReadOnlyCollection<string> permissions) =>

@@ -21,6 +21,14 @@ For development access from another device on your LAN, set `FRONTEND_BIND_ADDRE
 
 See the [frontend development guide](docs/deployment/frontend-development.md) for configuration, verification and dependency updates.
 
+To run a prebuilt frontend locally, use the Compose override below. The frontend
+compiles during the image build and serves the result over loopback HTTP. Rebuild
+after editing frontend code. The regular Compose command above restores hot reload.
+
+```bash
+docker compose -f compose.yaml -f compose.local.yaml up -d --build konaki-frontend
+```
+
 ## Email verification development
 
 Copy the SMTP and verification settings from `.env.example` into your local `.env`, preserving the database configuration. Start the stack with `docker compose up -d`, register at `http://localhost:3000/register`, and open the resulting message in Mailpit at `http://localhost:8025`.

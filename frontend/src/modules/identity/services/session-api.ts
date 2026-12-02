@@ -5,7 +5,7 @@ import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { safeReturnPath } from './return-path'
 
-const secure = process.env.NODE_ENV === 'production'
+const secure = process.env.NODE_ENV === 'production' && process.env.KONAKI_LOCAL_HTTP !== 'true'
 const prefix = secure ? '__Host-' : ''
 export const accessCookie = `${prefix}konaki-access`
 export const registrationReturnCookie = `${prefix}konaki-register-return`

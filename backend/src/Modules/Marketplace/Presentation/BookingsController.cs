@@ -77,6 +77,7 @@ public sealed class BookingsController(MarketplaceDbContext database, BookingCal
                 .SetProperty(row => row.Version, row => row.Version + 1), ct);
         if (change != 1) return Result(0);
         if (confirm) await calendar.QueueRemindersAsync(id, expected, now, ct);
+        await NotifyCustomer(id, confirm ? "BookingConfirmed" : "BookingTimeDeclined", ct);
         await tx.CommitAsync(ct);
         return NoContent();
     }
@@ -88,6 +89,7 @@ public sealed class BookingsController(MarketplaceDbContext database, BookingCal
         var account = User.AccountId();
         var proposed = input.ProposedAt.UtcDateTime;
         if (proposed <= now || proposed > now.AddYears(1)) return BadRequest();
+        await using var tx = await database.Database.BeginTransactionAsync(ct);
         var customer = await Visible().AnyAsync(row => row.Id == id && row.Job.CustomerId == account, ct);
         var changed = await AtVersion(id, input.Version).Where(row => row.Status == "Confirmed"
                 && row.ProposedAt > now && row.ProposedAt != proposed
@@ -95,7 +97,10 @@ public sealed class BookingsController(MarketplaceDbContext database, BookingCal
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.RescheduleAt, proposed)
                 .SetProperty(row => row.RescheduleByCustomer, customer)
                 .SetProperty(row => row.Version, row => row.Version + 1), ct);
-        return Result(changed);
+        if (changed != 1) return Result(0);
+        if (!customer) await NotifyCustomer(id, "BookingRescheduleRequested", ct);
+        await tx.CommitAsync(ct);
+        return NoContent();
     }
 
     [HttpPost("{id:guid}/reschedule/respond")]
@@ -137,6 +142,7 @@ public sealed class BookingsController(MarketplaceDbContext database, BookingCal
         var now = DateTime.UtcNow;
         var account = User.AccountId();
         if (MarketplaceCatalogue.ContainsContact(input.Reason)) return BadRequest(new { message = "Leave contact details out of the reason." });
+        await using var tx = await database.Database.BeginTransactionAsync(ct);
         var customer = await Visible().AnyAsync(row => row.Id == id && row.Job.CustomerId == account, ct);
         var changed = await AtVersion(id, input.Version).Where(row => row.Status == "AwaitingSchedule" || row.Status == "Proposed"
                 || (row.Status == "Confirmed" && row.ProposedAt > now))
@@ -147,7 +153,10 @@ public sealed class BookingsController(MarketplaceDbContext database, BookingCal
                 .SetProperty(row => row.RescheduleAt, (DateTime?)null)
                 .SetProperty(row => row.RescheduleByCustomer, (bool?)null)
                 .SetProperty(row => row.Version, row => row.Version + 1), ct);
-        return Result(changed);
+        if (changed != 1) return Result(0);
+        if (!customer) await NotifyCustomer(id, "BookingCancelled", ct);
+        await tx.CommitAsync(ct);
+        return NoContent();
     }
 
     private IActionResult Unavailable() => Conflict(new { message = "That time is outside the provider’s availability or overlaps an appointment. Choose another time." });
@@ -158,6 +167,7 @@ public sealed class BookingsController(MarketplaceDbContext database, BookingCal
     public async Task<IActionResult> Complete(Guid id, VersionInput input, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
+        await using var tx = await database.Database.BeginTransactionAsync(ct);
         var changed = await AtVersion(id, input.Version).Where(row => row.Provider.OwnerId == User.AccountId()
                 && row.Status == "Confirmed" && row.ProposedAt <= now)
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, "CompletionRequested")
@@ -165,7 +175,10 @@ public sealed class BookingsController(MarketplaceDbContext database, BookingCal
                 .SetProperty(row => row.RescheduleAt, (DateTime?)null)
                 .SetProperty(row => row.RescheduleByCustomer, (bool?)null)
                 .SetProperty(row => row.Version, row => row.Version + 1), ct);
-        return Result(changed);
+        if (changed != 1) return Result(0);
+        await NotifyCustomer(id, "BookingCompletionRequested", ct);
+        await tx.CommitAsync(ct);
+        return NoContent();
     }
 
     [HttpPost("{id:guid}/completion/respond")]
@@ -178,6 +191,18 @@ public sealed class BookingsController(MarketplaceDbContext database, BookingCal
                 .SetProperty(row => row.CompletedAt, input.Accept ? now : (DateTime?)null)
                 .SetProperty(row => row.Version, row => row.Version + 1), ct);
         return Result(changed);
+    }
+
+    private async Task NotifyCustomer(Guid id, string kind, CancellationToken ct)
+    {
+        var booking = await database.Bookings.Where(row => row.Id == id)
+            .Select(row => new { row.JobId, row.Job.CustomerId, row.Job.Title }).SingleAsync(ct);
+        database.Notifications.Add(new MarketplaceNotification
+        {
+            AccountId = booking.CustomerId, JobId = booking.JobId, JobTitle = booking.Title,
+            Kind = kind, Href = "/marketplace/bookings",
+        });
+        await database.SaveChangesAsync(ct);
     }
 
     private IQueryable<MarketplaceBooking> AtVersion(Guid id, int version) =>

@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react'
+import { BrandLogo } from '@/components/shared/brand-logo'
 
 type Icon = 'mail' | 'mail-check' | 'success' | 'alert' | 'shield'
 
@@ -40,7 +41,7 @@ export function VerificationCard({
   return (
     <section aria-labelledby="verification-title"
       className="w-full rounded-[20px] border border-slate-200 bg-white px-6 py-8 text-center shadow-[0_8px_28px_rgba(15,23,42,0.06)] sm:px-9 sm:py-9">
-      <div className="text-[32px] leading-none font-bold tracking-tight text-[#163e35]">konaki.</div>
+      <BrandLogo />
       <p className="mt-1.5 text-xs text-slate-600">Connect. Discover. Grow.</p>
       <div className={`mx-auto mt-8 grid size-[66px] place-items-center rounded-full ${tone[icon]}`}>
         <VerificationIcon kind={icon} />

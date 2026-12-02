@@ -132,8 +132,9 @@ export function MarketplacePhotos({ providerId, jobId, editable = true }: { prov
   </section>
 }
 
-export function MarketplacePhotoReview() {
-  const queue = useAccountResource<Photo[]>('/api/marketplace/photos/review-queue')
+export function MarketplacePhotoReview({ providerId }: { providerId?: string }) {
+  const queue = useAccountResource<Photo[]>(providerId
+    ? `/api/marketplace/providers/${providerId}/photos/review` : '/api/marketplace/photos/review-queue')
   const [error, setError] = useState('')
   const [working, setWorking] = useState<string>()
   async function decide(id: string, decision: string) {
@@ -147,15 +148,16 @@ export function MarketplacePhotoReview() {
     finally { setWorking(undefined) }
   }
   return <>
-    <WorkspaceTitle title="Marketplace photo review" intro="Review provider imagery before it can appear publicly." />
+    {providerId ? <h3 className="mb-3 text-lg font-semibold text-[#163e35]">Provider photos</h3>
+      : <WorkspaceTitle title="Marketplace photo review" intro="Review provider imagery before it can appear publicly." />}
     <Feedback text={error || queue.error || (queue.loading ? 'Loading review queue…' : '')} error={!!(error || queue.error)} />
-    {queue.data?.length === 0 && <p>No provider photos are waiting for review.</p>}
+    {queue.data?.length === 0 && <p>{providerId ? 'This provider has no photos.' : 'No provider photos are waiting for review.'}</p>}
     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{queue.data?.map(photo => <article className={panel} key={photo.id}>
-      <Thumbnail photo={photo} access="review" /><p className="my-3 text-sm">{names[photo.purpose]} · Pending review</p>
-      <div className="flex flex-wrap gap-2">
-        <button className={action} disabled={working === photo.id} onClick={() => void decide(photo.id, 'approve')}>Approve</button>
-        <button className={quiet} disabled={working === photo.id} onClick={() => void decide(photo.id, 'reject')}>Reject</button>
-      </div>
+      <Thumbnail photo={photo} access="review" /><p className="my-3 text-sm">{names[photo.purpose]} · {photo.status === 'PendingReview' ? 'Pending review' : photo.status}</p>
+      {photo.status === 'PendingReview' && <div className="flex flex-wrap gap-2">
+        <button className={action} disabled={!!working} onClick={() => void decide(photo.id, 'approve')}>Approve</button>
+        <button className={quiet} disabled={!!working} onClick={() => void decide(photo.id, 'reject')}>Reject</button>
+      </div>}
     </article>)}</div>
   </>
 }

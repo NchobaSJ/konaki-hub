@@ -1,0 +1,12 @@
+services:
+  konaki-frontend:
+    image: konaki-frontend-local:latest
+    build:
+      target: production
+    environment:
+      NODE_ENV: production
+      KONAKI_LOCAL_HTTP: "true"
+      WATCHPACK_POLLING: "false"
+    ports: !override
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    volumes: !reset []

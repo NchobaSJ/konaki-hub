@@ -16,6 +16,7 @@ public static class PermissionCatalogue
         "identity.users.read", "identity.users.status.manage", "identity.users.roles.read",
         "identity.users.roles.assign", "identity.users.roles.revoke", "identity.roles.read",
         "marketplace.providers.review", "marketplace.media.review", "marketplace.verification.review", "identity.roles.create", "identity.roles.update", "identity.roles.delete",
+        "marketplace.jobs.moderate",
         "identity.permissions.read", "identity.roles.permissions.manage", "identity.audit.read",
     ];
     public static readonly string[] Keys = [.. Personal, .. Administrative];

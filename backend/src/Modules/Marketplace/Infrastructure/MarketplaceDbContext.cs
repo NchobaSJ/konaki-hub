@@ -14,6 +14,7 @@ public sealed class MarketplaceDbContext(DbContextOptions<MarketplaceDbContext> 
     public DbSet<BookingReview> BookingReviews => Set<BookingReview>();
     public DbSet<MarketplaceBooking> Bookings => Set<MarketplaceBooking>();
     public DbSet<AwardNotice> AwardNotices => Set<AwardNotice>();
+    public DbSet<MarketplaceNotification> Notifications => Set<MarketplaceNotification>();
     public DbSet<QuotationVersion> QuotationVersions => Set<QuotationVersion>();
     public DbSet<Quotation> Quotations => Set<Quotation>();
     public DbSet<ProfileVisit> ProfileVisits => Set<ProfileVisit>();
@@ -39,6 +40,12 @@ public sealed class MarketplaceDbContext(DbContextOptions<MarketplaceDbContext> 
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema("marketplace");
+        model.Entity<MarketplaceNotification>(table =>
+        {
+            table.ToTable("marketplace_notices", "notifications");
+            table.HasIndex(row => new { row.AccountId, row.ReadAt, row.CreatedAt });
+            table.HasIndex(row => row.JobId);
+        });
         model.Entity<ProviderProfile>(table =>
         {
             table.ToTable("providers");

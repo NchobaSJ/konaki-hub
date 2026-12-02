@@ -123,6 +123,42 @@ public sealed class ProvidersController(MarketplaceDbContext database, Subscript
         Ok((await database.Providers.Where(row => row.Status == "PendingReview").OrderBy(row => row.Id)
             .Take(100).ToArrayAsync(ct)).Select(PrivateView));
 
+    [Authorize(Policy = "marketplace.providers.review"), HttpGet("providers/reviews")]
+    public async Task<IActionResult> Reviews(string? search, string? category, string? filter, int page,
+        [FromServices] IAuthorizationService authorization, CancellationToken ct)
+    {
+        var canReviewPhotos = (await authorization.AuthorizeAsync(User, "marketplace.media.review")).Succeeded;
+        var pendingPhotos = database.Photos.Where(row => row.Status == "PendingReview" && row.DeletedAt == null);
+        var query = database.Providers.AsNoTracking();
+        if (filter == "photos")
+        {
+            if (!canReviewPhotos) return Forbid();
+            query = query.Where(row => pendingPhotos.Any(photo => photo.ProviderId == row.Id));
+        }
+        else if (filter != "all") query = query.Where(row => row.Status == "PendingReview");
+        if (!string.IsNullOrWhiteSpace(category)) query = query.Where(row => row.Category == category);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            query = query.Where(row => row.Name.ToLower().Contains(term) || row.Headline.ToLower().Contains(term)
+                || row.Slug.ToLower().Contains(term));
+        }
+        var total = await query.CountAsync(ct);
+        var items = await query.OrderBy(row => row.Name).ThenBy(row => row.Id)
+            .Skip((Math.Clamp(page, 1, 1000000) - 1) * 20).Take(20)
+            .Select(row => new
+            {
+                row.Id, row.Name, row.Status, row.District, row.Category,
+                PendingPhotos = canReviewPhotos ? pendingPhotos.Count(photo => photo.ProviderId == row.Id) : 0,
+            }).ToArrayAsync(ct);
+        return Ok(new { Items = items, Total = total });
+    }
+
+    [Authorize(Policy = "marketplace.providers.review"), HttpGet("providers/{id:guid}/review")]
+    public async Task<IActionResult> ReviewProfile(Guid id, CancellationToken ct) =>
+        await database.Providers.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, ct) is { } profile
+            ? Ok(PrivateView(profile)) : NotFound();
+
     [Authorize(Policy = "marketplace.providers.review"), HttpPost("providers/{id:guid}/publish")]
     public Task<IActionResult> Publish(Guid id, CancellationToken ct) => ReviewTransition(id, "Published", ct);
 

@@ -490,6 +490,44 @@ namespace Konaki.Marketplace.Infrastructure.Migrations
                     b.ToTable("bookings", "marketplace");
                 });
 
+            modelBuilder.Entity("Konaki.Marketplace.Domain.MarketplaceNotification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Href")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("JobTitle")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId");
+
+                    b.HasIndex("AccountId", "ReadAt", "CreatedAt");
+
+                    b.ToTable("marketplace_notices", "notifications");
+                });
+
             modelBuilder.Entity("Konaki.Marketplace.Domain.MarketplacePhoto", b =>
                 {
                     b.Property<Guid>("Id")

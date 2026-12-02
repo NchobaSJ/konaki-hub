@@ -1,4 +1,4 @@
-FROM node:24-bookworm-slim
+FROM node:24-bookworm-slim AS development
 
 WORKDIR /app
 
@@ -15,3 +15,11 @@ ENV NODE_ENV=development
 ENV NEXT_TELEMETRY_DISABLED=1
 
 CMD ["npm", "run", "dev", "--", "--hostname", "0.0.0.0"]
+
+FROM development AS production
+ENV NODE_ENV=production
+COPY --chown=node:node frontend/public ./public
+COPY --chown=node:node frontend/src ./src
+COPY --chown=node:node frontend/next.config.ts frontend/postcss.config.mjs frontend/tsconfig.json ./
+RUN npm run build
+CMD ["npm", "run", "start", "--", "--hostname", "0.0.0.0"]

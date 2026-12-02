@@ -1,2 +1,2 @@
-import { ProviderReview } from '@/modules/marketplace/components/marketplace-workspaces'
+import { ProviderReview } from '@/modules/marketplace/components/admin-marketplace-review'
 export default function Page() { return <ProviderReview /> }

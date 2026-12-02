@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 import './globals.css'
 
-export const metadata: Metadata = { title: 'Konaki' }
+export const metadata: Metadata = { title: 'KonakiHub' }
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (

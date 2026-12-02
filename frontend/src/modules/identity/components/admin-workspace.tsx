@@ -11,6 +11,7 @@ const pages = [
   ['/admin/marketplace/verification', 'Provider verification', 'Review private provider evidence.', 'marketplace.verification.review'],
   ['/admin/marketplace/photos', 'Photo review', 'Review provider images before publication.', 'marketplace.media.review'],
   ['/admin/marketplace', 'Provider review', 'Review marketplace profiles before publication.', 'marketplace.providers.review'],
+  ['/admin/marketplace/jobs', 'Job post management', 'Find and remove posted marketplace jobs.', 'marketplace.jobs.moderate'],
   ['/admin/users', 'Users', 'Review accounts and manage authorised access.', 'identity.users.read'],
   ['/admin/roles', 'Roles', 'Create or manage custom roles and their permissions.', 'identity.roles.read'],
   ['/admin/permissions', 'Permissions', 'Read the implemented Identity permission catalogue.', 'identity.permissions.read'],
@@ -22,7 +23,8 @@ export function AdminOverview() {
   const { user } = useWorkspaceProfile()
   return <>
     <WorkspaceTitle title="Platform administration" intro="Manage Konaki accounts and access." />
-    <div className="grid gap-4 sm:grid-cols-2">{pages.filter(([, , , key]) => user.permissions.includes(key)).map(([url, name, description]) =>
+    <div className="grid gap-4 sm:grid-cols-2">{pages.filter(([url, , , key]) => user.permissions.includes(key)
+      && (url !== '/admin/marketplace/photos' || !user.permissions.includes('marketplace.providers.review'))).map(([url, name, description]) =>
       <Link className={`${panel} block hover:border-[#8aaf9c]`} href={url} key={url}>
         <h2 className="text-lg font-bold text-[#163e35]">{name}</h2><p className="mt-2 text-sm text-slate-600">{description}</p>
       </Link>)}</div>

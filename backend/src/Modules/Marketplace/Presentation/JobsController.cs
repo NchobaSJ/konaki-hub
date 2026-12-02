@@ -71,16 +71,87 @@ public sealed class JobsController(MarketplaceDbContext database, SubscriptionAc
         return StatusCode(201, new { job.Id, job.Status });
     }
 
-    [Authorize, HttpPatch("jobs/{id:guid}")]
-    public async Task<IActionResult> Edit(Guid id, JobInput input, CancellationToken ct)
+    [Authorize, HttpDelete("jobs/{id:guid}")]
+    public Task<IActionResult> Delete(Guid id, CancellationToken ct) => DeleteJob(id, User.AccountId()!.Value, ct);
+
+    [Authorize(Policy = "marketplace.jobs.moderate"), HttpGet("admin/jobs")]
+    public async Task<IActionResult> ModerationQueue(string? search, string? category, int page, CancellationToken ct)
     {
-        if (Validate(input) is { } failure) return BadRequest(new { message = failure });
-        var changed = await database.Jobs.Where(row => row.Id == id && row.TargetProviderId == null && row.CustomerId == User.AccountId() && row.Status == "Draft")
-            .ExecuteUpdateAsync(update => update.SetProperty(row => row.Title, input.Title.Trim())
-                .SetProperty(row => row.Description, input.Description.Trim()).SetProperty(row => row.Budget, input.Budget)
-                .SetProperty(row => row.District, input.District).SetProperty(row => row.Category, input.Category)
-                .SetProperty(row => row.Deadline, input.Deadline.UtcDateTime), ct);
-        return changed == 1 ? NoContent() : NotFound();
+        var query = database.Jobs.AsNoTracking().Where(row => row.TargetProviderId == null
+            && (row.Status == "Open" || row.Status == "Closed" || row.Status == "Awarded"
+                || database.JobPublishedEvents.Any(item => item.JobId == row.Id)));
+        if (!string.IsNullOrWhiteSpace(category)) query = query.Where(row => row.Category == category);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            query = query.Where(row => row.Title.ToLower().Contains(term) || row.Description.ToLower().Contains(term));
+        }
+        var total = await query.CountAsync(ct);
+        var items = await query.OrderByDescending(row => row.CreatedAt).ThenByDescending(row => row.Id)
+            .Skip((Math.Clamp(page, 1, 1000000) - 1) * 20).Take(20)
+            .Select(AnonymousJob.Select).ToArrayAsync(ct);
+        return Ok(new { Items = items, Total = total });
+    }
+
+    [Authorize(Policy = "marketplace.jobs.moderate"), HttpDelete("admin/jobs/{id:guid}")]
+    public Task<IActionResult> Moderate(Guid id, CancellationToken ct) => DeleteJob(id, null, ct);
+
+    private async Task<IActionResult> DeleteJob(Guid id, Guid? owner, CancellationToken ct)
+    {
+        await using var transaction = await database.Database.BeginTransactionAsync(ct);
+        var eligible = owner is { } account
+            ? database.Jobs.FromSqlInterpolated($"""
+                SELECT * FROM marketplace.jobs WHERE "Id" = {id} AND "TargetProviderId" IS NULL
+                    AND "CustomerId" = {account} FOR UPDATE
+                """)
+            : database.Jobs.FromSqlInterpolated($"""
+                SELECT * FROM marketplace.jobs WHERE "Id" = {id} AND "TargetProviderId" IS NULL
+                    AND ("Status" IN ('Open', 'Closed', 'Awarded') OR EXISTS (
+                        SELECT 1 FROM marketplace.job_published_outbox WHERE "JobId" = {id}
+                    )) FOR UPDATE
+                """);
+        var job = (await eligible.ToListAsync(ct)).SingleOrDefault();
+        if (job is null) return NotFound();
+
+        var bidders = await (from quote in database.Quotations
+                             join provider in database.Providers on quote.ProviderId equals provider.Id
+                             where quote.JobId == id
+                             select provider.OwnerId).Distinct().ToArrayAsync(ct);
+        database.Notifications.AddRange(bidders.Select(bidder => new MarketplaceNotification
+        {
+            AccountId = bidder, Kind = owner.HasValue ? "JobDeleted" : "JobRemovedByModeration", JobTitle = job.Title,
+        }));
+        if (owner is null)
+            database.Notifications.Add(new MarketplaceNotification
+            {
+                AccountId = job.CustomerId, Kind = "YourJobRemovedByModeration", JobTitle = job.Title,
+            });
+
+        await database.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT "Id" FROM marketplace.bookings WHERE "JobId" = {id} FOR UPDATE;
+
+            INSERT INTO marketplace.account_file_cleanup ("ObjectKey")
+                SELECT "ObjectKey" FROM marketplace.photos WHERE "JobId" = {id}
+                UNION SELECT "ThumbnailKey" FROM marketplace.photos WHERE "JobId" = {id}
+                ON CONFLICT DO NOTHING;
+
+            DELETE FROM notifications.marketplace_notices WHERE "JobId" = {id};
+            DELETE FROM notifications.booking_reminders WHERE "BookingId" IN
+                (SELECT "Id" FROM marketplace.bookings WHERE "JobId" = {id});
+            DELETE FROM marketplace.booking_reviews WHERE "BookingId" IN
+                (SELECT "Id" FROM marketplace.bookings WHERE "JobId" = {id});
+            DELETE FROM marketplace.bookings WHERE "JobId" = {id};
+            DELETE FROM notifications.award_notices WHERE "JobId" = {id};
+            DELETE FROM marketplace.quotation_versions WHERE "QuotationId" IN
+                (SELECT "Id" FROM marketplace.quotations WHERE "JobId" = {id});
+            DELETE FROM notifications.job_matches WHERE "JobId" = {id};
+            DELETE FROM marketplace.job_published_outbox WHERE "JobId" = {id};
+            DELETE FROM marketplace.photos WHERE "JobId" = {id};
+            """, ct);
+        database.Jobs.Remove(job);
+        await database.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return NoContent();
     }
 
     [Authorize, HttpPost("jobs/{id:guid}/publish")]
@@ -150,6 +221,11 @@ public sealed class JobsController(MarketplaceDbContext database, SubscriptionAc
         };
         database.Quotations.Add(quote);
         database.QuotationUsage.Add(new QuotationUsage { QuotationId = quote.Id, ProviderId = provider.Id, Direct = direct, CreatedAt = quote.CreatedAt });
+        database.Notifications.Add(new MarketplaceNotification
+        {
+            AccountId = job.CustomerId, JobId = job.Id, Kind = "QuotationReceived", JobTitle = job.Title,
+            Href = $"/marketplace/quotations/{quote.Id}",
+        });
         await database.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return StatusCode(201, new { quote.Id, quote.Status });
